@@ -352,13 +352,13 @@ async function prepare(){
   $('save-status').textContent='';const can=!!(navigator.share&&navigator.canShare?.({files:[saveFile]}));
   $('share').hidden=!can;
   $('download').hidden=can;
-  $('save-help').textContent=can?'Tap Open share sheet, then choose Save Image to put the comparison in Photos.':'On iPhone, touch and hold the photo, then choose Save to Photos if offered. You can also download the PNG.';
+  $('save-help').textContent=can?'Tap Save Image in the next menu to put your comparison in Photos.':'On iPhone, touch and hold the photo, then choose Save to Photos if offered. You can also download the PNG.';
   $('export').showModal();say('');
  }catch(e){say(e.message||'Couldn’t make the print.');}
  finally{saving=false;renderSoon();}
 }
 $('prepare').onclick=prepare;
-$('share').onclick=async()=>{if(!saveFile)return;try{await navigator.share({files:[saveFile]});$('save-status').textContent='Share sheet closed. Check Photos if you chose Save Image.';}catch(e){if(e.name!=='AbortError'){$('download').hidden=false;$('save-status').textContent='Sharing didn’t open. You can touch and hold the photo or download it.';}}};
+$('share').onclick=async()=>{if(!saveFile)return;try{await navigator.share({files:[saveFile]});$('save-status').textContent='If you tapped Save Image, check Photos for your comparison.';}catch(e){if(e.name!=='AbortError'){$('download').hidden=false;$('save-status').textContent='Sharing didn’t open. You can touch and hold the photo or download it.';}}};
 $('download').onclick=()=>{if(!saveURL)return;const a=document.createElement('a');a.href=saveURL;a.download=saveFile.name;document.body.append(a);a.click();a.remove();};
 $('close').onclick=()=>$('export').close();
 syncPose();renderSoon();
