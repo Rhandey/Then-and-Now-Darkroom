@@ -463,3 +463,35 @@ $('auto-align').onclick=()=>{
   job.postMessage({thenPixels:nowPixels,nowPixels:thenPixels,w,h},[nowPixels.buffer,thenPixels.buffer]);
  }catch{cancelAssist(false);say('Auto-align couldn’t run here. Try Match two points.');}
 };
+
+
+// Handle fine-tune taps directly on touch browsers that still zoom rapid taps.
+// Leave scrolling, multi-touch, keyboard and assistive click activation alone.
+{
+ const fine=$('fine-options');
+ let tap=null;
+ const find=(items,id)=>Array.from(items).find(t=>t.identifier===id);
+ document.addEventListener('touchstart',e=>{
+  tap=null;
+  if(e.touches.length!==1)return;
+  const button=e.target.closest?.('button');
+  if(!button||!fine.contains(button)||button.disabled||fine.hidden)return;
+  const t=e.changedTouches[0];
+  tap={button,id:t.identifier,x:t.clientX,y:t.clientY};
+ },{capture:true,passive:true});
+ document.addEventListener('touchmove',e=>{
+  if(!tap)return;
+  const t=find(e.touches,tap.id);
+  if(e.touches.length!==1||!t||Math.hypot(t.clientX-tap.x,t.clientY-tap.y)>8)tap=null;
+ },{capture:true,passive:true});
+ document.addEventListener('touchcancel',()=>{tap=null;},{capture:true,passive:true});
+ fine.addEventListener('touchend',e=>{
+  const start=tap;tap=null;
+  if(!start||e.touches.length||!e.cancelable||start.button.disabled||fine.hidden)return;
+  const t=find(e.changedTouches,start.id);
+  if(!t||Math.hypot(t.clientX-start.x,t.clientY-start.y)>8||
+     !start.button.contains(document.elementFromPoint(t.clientX,t.clientY)))return;
+  e.preventDefault();
+  start.button.click();
+ },{passive:false});
+}
