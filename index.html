@@ -12,7 +12,7 @@
 .folder-tabs button[aria-selected="true"]::after{content:"";position:absolute;inset:auto 0 -2px;height:3px;background:#23241e}
 .folder-tabs button:focus-visible{outline:2px solid #fff;outline-offset:2px;z-index:2}
 .tools>.folder-paper{margin-top:-1px;border:1px solid var(--tab-border);border-radius:0 0 13px 13px;background:#23241e;padding:clamp(12px,2.8vw,19px)}
-.folder-paper h2{font-size:1rem;margin:0 0 10px}.folder-paper #layer{margin-bottom:9px}
+.folder-paper h2{font-size:1rem;margin:0 0 10px}
 @media(max-width:570px){.finder canvas{max-height:44dvh}.stage>*+*{margin-top:8px}}
 @media(orientation:landscape) and (max-height:540px){.finder canvas{max-height:58dvh}}
 </style></head><body><main>
@@ -21,8 +21,8 @@
 <section class="stage" aria-label="Photo preview">
 <div class="topline"><span class="engraved" id="finder-label">Alignment view</span></div>
 <div class="finder"><div class="empty" id="empty"><h2>Two photos. One view.</h2><p class="muted">Pick an older photo and a newer one to see them together.</p><button id="sample">Try a sample pair</button></div><canvas id="finder" hidden role="img" aria-label="Alignment or print preview"></canvas><div id="marks" class="marks" aria-hidden="true" hidden></div></div>
-<div class="loads"><label class="load"><strong>Then photo</strong><small id="then-file">Choose the older image</small><input id="then-input" type="file" accept="image/*" aria-label="Choose the older photo"></label><label class="load"><strong>Now photo</strong><small id="now-file">Choose the newer image</small><input id="now-input" type="file" accept="image/*" aria-label="Choose the newer photo"></label></div>
-<p class="helper" id="view-hint">Drag to move, pinch to resize and twist to rotate.</p>
+<div class="loads"><label class="load"><strong>Then photo</strong><small id="then-file">Sets the frame · stays fixed</small><input id="then-input" type="file" accept="image/*" aria-label="Choose the older photo"></label><label class="load"><strong>Now photo</strong><small id="now-file">This is the photo you adjust</small><input id="now-input" type="file" accept="image/*" aria-label="Choose the newer photo"></label></div>
+<p class="helper" id="view-hint">Choose a Then and a Now photo to begin.</p>
 </section>
 <section class="tools" aria-label="Editing controls">
 <div class="folder-tabs" role="tablist" aria-label="Darkroom workspaces">
@@ -33,10 +33,9 @@
 <div class="panel folder-paper" id="alignment" role="tabpanel" aria-labelledby="align-tab"><h2>Line up your photos</h2>
 <div class="choice" id="assist-actions"><button class="primary" id="auto-align" disabled>Auto-align</button><button id="landmarks" disabled>Match two points</button></div>
 <div class="panel" id="assist-review" hidden><p class="helper" id="assist-instruction" aria-live="polite"></p><div class="choice"><button id="assist-keep" class="primary" hidden>Keep alignment</button><button id="assist-undo" hidden>Undo alignment</button><button id="assist-cancel" hidden>Cancel</button></div></div>
-<div id="manual-align"><div id="align-layer"><div id="layer" class="choice" aria-label="Photo to move"><button data-value="then" aria-pressed="true">Move Then</button><button data-value="now" aria-pressed="false">Move Now</button></div>
-</div><div id="overlay" class="choice" aria-label="Overlay style"><button data-value="photo" aria-pressed="true">Photo</button><button data-value="white" aria-pressed="false">White outline</button><button data-value="black" aria-pressed="false">Black outline</button></div>
-<label class="helper"><span>Overlay opacity <output id="pct">52%</output></span><input type="range" id="opacity" min="0" max="100" value="52"></label>
-</div></div><div class="panel folder-paper" id="fine-options" role="tabpanel" aria-labelledby="fine-tab" hidden><h2>Fine-tune the fit</h2><div id="fine-layer"></div><div class="nudge" aria-label="Nudge photo"><button data-nudge="-1,0" aria-label="Nudge left">←</button><button data-nudge="1,0" aria-label="Nudge right">→</button><button data-nudge="0,-1" aria-label="Nudge up">↑</button><button data-nudge="0,1" aria-label="Nudge down">↓</button></div><div class="fields"><label>Zoom <output id="zoom-val"></output><input id="zoom" type="range" min="20" max="800" value="100" aria-label="Zoom selected photo"></label><label>Rotation <output id="angle-val"></output><input id="angle" type="range" min="-180" max="180" step=".1" value="0" aria-label="Rotate selected photo"></label></div><div class="choice"><button id="turn-ccw">−0.2°</button><button id="turn-cw">+0.2°</button><button id="reset">Reset position</button></div></div>
+<div id="manual-align"><p class="helper">Then is your fixed reference. Adjust Now underneath it.</p><div id="overlay" class="choice" aria-label="Then overlay style"><button data-value="photo" aria-pressed="true">Photo</button><button data-value="white" aria-pressed="false">White outline</button><button data-value="black" aria-pressed="false">Black outline</button></div>
+<label class="helper"><span>Then overlay opacity <output id="pct">52%</output></span><input type="range" id="opacity" min="0" max="100" value="52"></label>
+</div></div><div class="panel folder-paper" id="fine-options" role="tabpanel" aria-labelledby="fine-tab" hidden><h2>Fine-tune the Now photo</h2><div class="nudge" aria-label="Nudge Now photo"><button data-nudge="-1,0" aria-label="Nudge left">←</button><button data-nudge="1,0" aria-label="Nudge right">→</button><button data-nudge="0,-1" aria-label="Nudge up">↑</button><button data-nudge="0,1" aria-label="Nudge down">↓</button></div><div class="fields"><label>Zoom <output id="zoom-val"></output><input id="zoom" type="range" min="20" max="800" value="100" aria-label="Zoom Now photo"></label><label>Rotation <output id="angle-val"></output><input id="angle" type="range" min="-180" max="180" step=".1" value="0" aria-label="Rotate Now photo"></label></div><div class="choice"><button id="turn-ccw">−0.2°</button><button id="turn-cw">+0.2°</button><button id="reset">Reset Now alignment</button></div></div>
 <div class="panel folder-paper" id="print-options" role="tabpanel" aria-labelledby="print-tab" hidden><h2>Make your print</h2><div class="choice" id="layout" aria-label="Print layout"><button data-value="side" aria-pressed="true">Side by side</button><button data-value="stack" aria-pressed="false">Top and bottom</button></div>
 <details><summary>Date labels</summary><div id="dates"></div></details>
 <details><summary>Add a note</summary><label class="note-wrap">Optional caption<textarea class="note" id="note" maxlength="360" placeholder="Something you’d write on the back of the photo…"></textarea></label><label>Note alignment<select id="note-align"><option value="left">Left</option><option value="right">Right</option></select></label></details>
@@ -45,4 +44,4 @@
 </section></div>
 </main>
 <dialog id="export"><h2>Your Then &amp; Now print</h2><p class="helper" id="save-help">Tap Save Image in the next menu to put your comparison in Photos.</p><img id="export-image" alt="Full-size Then and Now print"><div class="line"><button id="share" class="primary">Choose Save Image</button><button id="download">Download PNG</button><button id="close">Back to editing</button></div><p id="save-status" aria-live="polite"></p></dialog>
-<script src="darkroom.js?v=save-image"></script></body></html>
+<script src="darkroom.js?v=then-fixed"></script></body></html>
