@@ -275,8 +275,8 @@ function render(){
  const [w,h]=resolution(false);resize(w,h);cx.fillStyle='#10110f';cx.fillRect(0,0,w,h);
  if(picking){drawLandmarks(w,h);return;}
  if(both()){
-  paint(cx,'now',0,0,w,h);
-  paint(cx,'then',0,0,w,h,+$('opacity').value/100,mode);
+  paint(cx,'then',0,0,w,h);
+  paint(cx,'now',0,0,w,h,+$('opacity').value/100,mode);
  }else paint(cx,pics.then?'then':'now',0,0,w,h);
 }
 const pointers=new Map();let anchor;
