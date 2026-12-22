@@ -128,9 +128,9 @@ function drawNote(ctx,n,x,y,w,align){
 
 'use strict';
 const $=id=>document.getElementById(id), cv=$('finder'), cx=cv.getContext('2d'), panes=['then','now'];
-const pose=()=>({x:0,y:0,z:1,a:0}), pics={then:null,now:null}, transforms={then:pose(),now:pose()};
+const pose=()=>({x:0,y:0,z:1,a:0}), pics={then:null,now:null}, lockedThen=Object.freeze(pose());
 let assist=null, matchJob=null, keyTarget=null;
-let active='then', mode='photo', layout='side', view='align', scheduled=0, saving=false, saveURL, saveFile, loadSeq={then:0,now:0};
+let nowPose=pose(), mode='photo', layout='side', view='align', scheduled=0, saving=false, saveURL, saveFile, loadSeq={then:0,now:0};
 const clamp=(n,min,max)=>Math.min(max,Math.max(n,min)), angle=a=>((a+180)%360+360)%360-180;
 const art=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
 const dims=im=>[im.naturalWidth||im.width,im.naturalHeight||im.height];
@@ -150,8 +150,8 @@ for(const p of panes){
   try{
    await new Promise((ok,no)=>{im.onload=ok;im.onerror=no;im.src=url});
    if(seq!==loadSeq[p])return;
-   pics[p]={im,name:f.name};transforms[p]=pose();$(p+'-file').textContent=f.name;
-   stopPointers();setLayer(pics.then?'then':'now');setView('align');say('');
+   cancelAssist(true);pics[p]={im,name:f.name};nowPose=pose();$(p+'-file').textContent=f.name;
+   syncPose();switchFolder('align');say('');
   }catch{if(seq===loadSeq[p])say('Couldn’t open that photo. Try a JPEG or PNG.');}
   finally{URL.revokeObjectURL(url)}
  });
@@ -164,11 +164,10 @@ function switchFolder(next){
  folder=next;view=next==='finish'&&both()?'print':'align';stopPointers();renderSoon();return true;
 }
 function setView(v){if(v==='print'&&assist)return;view=v==='print'&&both()?'print':'align';stopPointers();renderSoon();}
-function setLayer(p){if(active!==p)stopPointers();active=p;buttons('layer',p);syncPose();renderSoon();}
-function syncPose(){const t=transforms[active];$('zoom').value=t.z*100;$('angle').value=t.a;$('zoom-val').textContent=Math.round(t.z*100)+'%';$('angle-val').textContent=t.a.toFixed(1)+'°';}
-function updatePose(fn){if(!pics[active])return;fn(transforms[active]);syncPose();renderSoon();}
+function syncPose(){const t=nowPose;$('zoom').value=t.z*100;$('angle').value=t.a;$('zoom-val').textContent=Math.round(t.z*100)+'%';$('angle-val').textContent=t.a.toFixed(1)+'°';}
+function updatePose(fn){if(!both()||assist)return;fn(nowPose);syncPose();renderSoon();}
 function register(id,fn){$(id).addEventListener('click',e=>{const b=e.target.closest('button[data-value]');if(b)fn(b.dataset.value)})}
-register('layer',setLayer);register('overlay',v=>{mode=v;buttons('overlay',v);if(view!=='align')setView('align');renderSoon()});
+register('overlay',v=>{mode=v;buttons('overlay',v);if(view!=='align')setView('align');renderSoon()});
 register('layout',v=>{layout=v;buttons('layout',v);setView('print');});
 const folderTabs=[...document.querySelectorAll('[data-folder]')];
 for(const [i,tab] of folderTabs.entries()){
@@ -192,8 +191,10 @@ for(const b of document.querySelectorAll('[data-nudge]'))b.onclick=()=>updatePos
 $('note').oninput=()=>setView('print');$('note-align').oninput=()=>setView('print');
 
 function resolution(full){
- const base=pics.now||pics.then;if(!base)return [1,1];
- const [w,h]=dims(base.im), k=full?Math.min(1,2700/Math.max(w,h),Math.sqrt(3300000/(w*h))):Math.min(1,1200/Math.max(w,h));
+ const base=pics.then||pics.now;if(!base)return [1,1];
+ const [w,h]=dims(base.im), [nw,nh]=pics.now?dims(pics.now.im):[w,h];
+ const detail=Math.max(1,Math.min(nw/w,nh/h)*nowPose.z);
+ const k=full?Math.min(detail,2700/Math.max(w,h),Math.sqrt(3300000/(w*h))):Math.min(1,1200/Math.max(w,h));
  return [Math.max(1,Math.round(w*k)),Math.max(1,Math.round(h*k))];
 }
 function outlined(pic,colour){
@@ -213,7 +214,7 @@ function outlined(pic,colour){
 }
 function paint(ctx,p,x,y,w,h,alpha=1,style='photo'){
  const pic=pics[p];if(!pic)return;
- const image=style==='photo'?pic.im:outlined(pic,style),t=transforms[p];
+ const image=style==='photo'?pic.im:outlined(pic,style),t=p==='then'?lockedThen:nowPose;
  const [iw,ih]=dims(pic.im), fit=Math.min(w/iw,h/ih)*t.z;
  ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
  ctx.translate(x+w*(.5+t.x),y+h*(.5+t.y));ctx.rotate(t.a*Math.PI/180);
@@ -251,8 +252,6 @@ function render(){
  $('alignment').hidden=folder!=='align';
  $('fine-options').hidden=folder!=='fine';
  $('print-options').hidden=folder!=='finish';
- const layerHome=$(folder==='fine'?'fine-layer':'align-layer');
- if($('layer').parentElement!==layerHome)layerHome.append($('layer'));
  for(const tab of folderTabs){
   const current=tab.dataset.folder===folder;
   tab.setAttribute('aria-selected',current);tab.tabIndex=current?0:-1;tab.disabled=!!assist&&!current;
@@ -264,12 +263,11 @@ function render(){
  $('empty').hidden=ready;cv.hidden=!ready;$('marks').hidden=!ready||view!=='align';
  $('prepare').disabled=!both()||picking||busy||review||saving;
  $('finder-label').textContent=view==='print'?'Darkroom print':picking?(assist.points.length<2?'Then landmarks':'Now landmarks'):'Alignment view';
- $('view-hint').textContent=view==='print'?'This is what you’ll save. Alignment guides are not included.':picking?'Tap the picture to mark a point.':'Drag to move, pinch to resize and twist to rotate the selected photo.';
- cv.classList.toggle('alignment',view==='align');
- for(const b of $('layer').querySelectorAll('button'))b.disabled=!pics[b.dataset.value];
+ $('view-hint').textContent=view==='print'?'This is what you’ll save. Alignment guides are not included.':picking?'Tap the picture to mark a point.':both()?'Drag, pinch or twist to adjust Now. Then stays fixed.':pics.then?'Then sets the frame. Add a Now photo to align it.':pics.now?'Add a Then photo to set the frame.':'Choose a Then and a Now photo to begin.';
+ cv.classList.toggle('alignment',view==='align'&&both());
  for(const b of $('overlay').querySelectorAll('button'))b.disabled=!both();
  $('opacity').disabled=!both();
- for(const b of $('fine-options').querySelectorAll('[data-nudge],#zoom,#angle,#turn-ccw,#turn-cw,#reset'))b.disabled=!pics[active];
+ for(const b of $('fine-options').querySelectorAll('[data-nudge],#zoom,#angle,#turn-ccw,#turn-cw,#reset'))b.disabled=!both()||!!assist;
  if(!ready)return;
  if(view==='print'){
   const out=compose(false);resize(out.width,out.height);cx.drawImage(out,0,0);out.width=out.height=1;return;
@@ -277,8 +275,8 @@ function render(){
  const [w,h]=resolution(false);resize(w,h);cx.fillStyle='#10110f';cx.fillRect(0,0,w,h);
  if(picking){drawLandmarks(w,h);return;}
  if(both()){
-  paint(cx,active==='then'?'now':'then',0,0,w,h);
-  paint(cx,active,0,0,w,h,+$('opacity').value/100,mode);
+  paint(cx,'now',0,0,w,h);
+  paint(cx,'then',0,0,w,h,+$('opacity').value/100,mode);
  }else paint(cx,pics.then?'then':'now',0,0,w,h);
 }
 const pointers=new Map();let anchor;
@@ -288,9 +286,9 @@ function gesture(){
  const [p,q]=pointers.values();if(!p)return;
  return q?{x:(p.x+q.x)/2,y:(p.y+q.y)/2,d:Math.max(1,Math.hypot(q.x-p.x,q.y-p.y)),a:Math.atan2(q.y-p.y,q.x-p.x)}:{...p,d:0,a:0};
 }
-function reanchor(){const g=gesture();anchor=g?{g,t:{...transforms[active]}}:null;}
+function reanchor(){const g=gesture();anchor=g?{g,t:{...nowPose}}:null;}
 cv.addEventListener('pointerdown',e=>{
- if(view!=='align'||!pics[active]||pointers.size>=2||e.button!==0||assist)return;
+ if(view!=='align'||!both()||pointers.size>=2||e.button!==0||assist)return;
  cv.setPointerCapture(e.pointerId);pointers.set(e.pointerId,pointerLocation(e));reanchor();
 });
 cv.addEventListener('pointermove',e=>{
@@ -328,10 +326,9 @@ $('sample').onclick=async()=>{
   const names=['1980s sample','2017 sample'];
   panes.forEach((p,i)=>{
    pics[p]={im:images[i],name:names[i]};
-   transforms[p]=pose();
    $(p+'-file').textContent=names[i];
   });
-  setLayer('then');setView('align');say('Sample pair loaded. Try aligning the front steps or the roofline.');
+  cancelAssist(true);nowPose=pose();syncPose();switchFolder('align');say('Sample pair loaded. Try aligning the front steps or the roofline.');
  }catch{
   if(panes.every(p=>seq[p]===loadSeq[p]))say('The sample couldn’t open. Try again or choose your own photos.');
  }finally{
@@ -368,9 +365,9 @@ function cancelAssist(restore){
  if(matchJob){matchJob.terminate();matchJob=null;}
  if(restore&&assist?.kind==='review'){
   const prior=assist.prior;
-  transforms.then=assist.before;active=prior.active;mode=prior.mode;
+  nowPose=assist.before;mode=prior.mode;
   $('opacity').value=prior.opacity;$('pct').textContent=prior.opacity+'%';
-  buttons('layer',active);buttons('overlay',mode);syncPose();
+  buttons('overlay',mode);syncPose();
  }
  assist=null;keyTarget=null;renderSoon();
 }
@@ -410,17 +407,17 @@ function placeLandmark(point){
  if(a.length<4){
   assist.message=['','Then photo: tap a second landmark.','Now photo: tap the same first landmark.','Now photo: tap the same second landmark.'][a.length];renderSoon();return;
  }
- const m=matchFromPoints(...a);assist=null;
+ const m=matchFromPoints(a[2],a[3],a[0],a[1]);assist=null;
  if(!m||!previewMatch(m,w,h)){
   startPoints();assist.message='Those points didn’t make a usable match. On the Then photo, choose two landmarks farther apart.';
  }
 }
 function previewMatch(t,w,h){
- const before={...transforms.then}, ctrX=w*(.5+before.x),ctrY=h*(.5+before.y),z=before.z*Math.hypot(t.a,t.b);
+ const before={...nowPose}, ctrX=w*(.5+before.x),ctrY=h*(.5+before.y),z=before.z*Math.hypot(t.a,t.b);
  const next={x:(t.a*ctrX-t.b*ctrY+t.x)/w-.5,y:(t.b*ctrX+t.a*ctrY+t.y)/h-.5,z,a:angle(before.a+Math.atan2(t.b,t.a)*180/Math.PI)};
  if(z<.2||z>8||!Object.values(next).every(Number.isFinite)||Math.abs(next.x)>3||Math.abs(next.y)>3)return false;
- const prior={active,mode,opacity:$('opacity').value};
- transforms.then=next;active='then';buttons('layer','then');syncPose();view='align';stopPointers();
+ const prior={mode,opacity:$('opacity').value};
+ nowPose=next;syncPose();view='align';stopPointers();
  $('opacity').value=52;$('pct').textContent='52%';mode='photo';buttons('overlay','photo');
  assist={kind:'review',before,prior,message:'Check the overlay. Keep this alignment or undo it.'};keyTarget=null;say('');renderSoon();return true;
 }
@@ -443,7 +440,7 @@ $('auto-align').onclick=()=>{
  if(!both()||assist)return;
  setView('align');stopPointers();say('');
  assist={kind:'busy',message:'Looking for matching shapes…'};renderSoon();
- const [W,H]=resolution(false),scale=Math.min(1,460/Math.max(W,H)),w=Math.round(W*scale),h=Math.round(H*scale);
+ const [W,H]=resolution(false),scale=Math.min(1,460/Math.max(W,H)),w=Math.max(1,Math.round(W*scale)),h=Math.max(1,Math.round(H*scale));
  function pixels(p){
   const c=art(w,h),ctx=c.getContext('2d',{willReadFrequently:true});ctx.fillStyle='#141511';ctx.fillRect(0,0,w,h);paint(ctx,p,0,0,w,h);
   const result=ctx.getImageData(0,0,w,h).data;c.width=c.height=1;return result;
@@ -462,6 +459,7 @@ $('auto-align').onclick=()=>{
   };
   job.onmessage=e=>done(e.data.match);
   job.onerror=()=>done(null);
-  job.postMessage({thenPixels,nowPixels,w,h},[thenPixels.buffer,nowPixels.buffer]);
+  // The worker maps its first input to its second: move Now toward Then.
+  job.postMessage({thenPixels:nowPixels,nowPixels:thenPixels,w,h},[nowPixels.buffer,thenPixels.buffer]);
  }catch{cancelAssist(false);say('Auto-align couldn’t run here. Try Match two points.');}
 };
