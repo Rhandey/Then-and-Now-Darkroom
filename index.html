@@ -36,6 +36,10 @@ button,summary,.load,input[type=range]{touch-action:manipulation}
 .deck:has(#print-tab[aria-selected="true"],#manual-align[hidden]) #preview-fade{display:none}
 @media(forced-colors:active){#opacity{appearance:auto;-webkit-appearance:auto}}
 #project-archive{max-height:85dvh;overflow:auto}#project-list .panel{margin:0 0 10px}#project-list h3{font-size:1rem;margin:0}#project-save{margin-inline-start:8px}#projects-open{min-height:44px}
+#project-list .project-row{display:grid;grid-template-columns:clamp(60px,19vw,90px) minmax(0,1fr);gap:12px;align-items:start}
+.project-thumb{aspect-ratio:4/3;padding:3px;border:1px solid #675440;border-radius:4px;background:#161510}
+.project-thumb img{display:block;width:100%;height:100%;object-fit:contain;border:0;border-radius:2px;margin:0}
+.project-info{min-width:0}
 </style></head><body><main>
 <header class="mast"><div class="badge" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="#ffaf71" stroke-width="1.3"><rect x="5" y="10" width="38" height="28" rx="4"/><circle cx="24" cy="24" r="9"/><circle cx="24" cy="24" r="5"/><path d="M11 15h5m-5 18h5m16-18h5m-5 18h5"/></svg></div><div><p class="eyebrow">Rephotography editor</p><h1>Then &amp; Now <span>Darkroom Thunder Bay</span></h1></div></header>
 <div class="deck">
@@ -65,4 +69,4 @@ button,summary,.load,input[type=range]{touch-action:manipulation}
 </section></div>
 </main>
 <dialog id="export"><h2>Your Then &amp; Now print</h2><p class="helper" id="save-help">Tap Save Image in the next menu to put your comparison in Photos.</p><img id="export-image" alt="Full-size Then and Now print"><div class="line"><button id="share" class="primary">Choose Save Image</button><button id="download">Download PNG</button><button id="close">Back to editing</button></div><p id="save-status" aria-live="polite"></p></dialog>
-<script src="darkroom.js?v=saved-projects-1"></script></body></html>
+<script src="darkroom.js?v=project-thumbnails-1"></script></body></html>
