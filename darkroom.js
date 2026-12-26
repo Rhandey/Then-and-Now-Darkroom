@@ -150,7 +150,7 @@ for(const p of panes){
   try{
    await new Promise((ok,no)=>{im.onload=ok;im.onerror=no;im.src=url});
    if(seq!==loadSeq[p])return;
-   cancelAssist(true);pics[p]={im,name:f.name};nowPose=pose();$(p+'-file').textContent=f.name;
+   cancelAssist(true);pics[p]={im,name:f.name,blob:f};nowPose=pose();$(p+'-file').textContent=f.name;
    syncPose();switchFolder('align');say('');
   }catch{if(seq===loadSeq[p])say('Couldn’t open that photo. Try a JPEG or PNG.');}
   finally{URL.revokeObjectURL(url)}
@@ -494,4 +494,118 @@ $('auto-align').onclick=()=>{
   e.preventDefault();
   start.button.click();
  },{passive:false});
+}
+
+/* Editable projects stay on this device; print exports remain separate. */
+{
+ const fields=['opacity','note','note-align',...panes.flatMap(p=>['kind','colour','align','year','date'].map(k=>p+'-'+k))];
+ const btn=(id,label)=>Object.assign(document.createElement('button'),{id,textContent:label,type:'button'});
+ const save=btn('project-save','Save project'), open=btn('projects-open','Saved projects');
+ const bar=$('prepare').parentElement;bar.append(save);
+ open.style.marginInlineStart='auto';
+ $('finder-label').parentElement.append(open);
+ const dialog=document.createElement('dialog');dialog.id='project-archive';
+ dialog.setAttribute('aria-labelledby','archive-heading');
+ dialog.innerHTML='<h2 id="archive-heading">Saved projects</h2><p class="helper">Your photos and edits stay in this browser. Nothing is uploaded. Clearing website data can remove saved projects.</p><div id="project-list"></div><p id="project-message" class="helper" role="status"></p>';
+ const close=btn('projects-close','Close');dialog.append(close);document.body.append(dialog);
+ const msg=s=>$('project-message').textContent=s;
+ close.onclick=()=>dialog.close();
+ let current=null, source=null, savedSettings=null, pending=false;
+ const getSettings=()=>({pose:{...nowPose},mode,layout,fields:Object.fromEntries(fields.map(id=>[id,$(id).value]))});
+ const hasEdits=()=>panes.some(p=>pics[p])&&(!source?.every((p,i)=>p===pics[panes[i]])||JSON.stringify(getSettings())!==savedSettings);
+ function db(){
+  return new Promise((resolve,reject)=>{
+   const req=indexedDB.open('then-now-darkroom-projects',1);
+   req.onupgradeneeded=()=>req.result.createObjectStore('projects',{keyPath:'id'});
+   req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+  });
+ }
+ async function run(mode,action){
+  const conn=await db();
+  try{return await new Promise((ok,no)=>{
+   const tx=conn.transaction('projects',mode);
+   tx.oncomplete=()=>ok(req.result);tx.onabort=()=>no(tx.error||Error('Project transaction interrupted.'));
+   const req=action(tx.objectStore('projects'));
+  });}finally{conn.close();}
+ }
+ async function blobFor(pic){
+  if(pic.blob)return pic.blob;
+  const res=await fetch(pic.im.src);
+  if(!res.ok)throw Error('Couldn’t copy the sample.');
+  return res.blob();
+ }
+ function buttonsState(){
+  save.disabled=!both()||!!assist||pending;
+  open.disabled=pending;
+ }
+ const oldRender=render;
+ render=function(){oldRender();buttonsState();};
+ save.onclick=async()=>{
+  if(!both()||assist||pending)return;
+  pending=true;buttonsState();say('Saving project…');
+  const photoPair=panes.map(p=>pics[p]);
+  const isCurrent=source?.every((p,i)=>p===photoPair[i]);
+  const settings=getSettings();
+  const record={...settings,id:isCurrent&&current?current:crypto.randomUUID(),updated:Date.now(),folder};
+  try{
+   record.photos=await Promise.all(photoPair.map(async p=>({blob:await blobFor(p),name:p.name})));
+   await run('readwrite',s=>s.put(record));
+   current=record.id;source=photoPair;savedSettings=JSON.stringify(settings);say('Project saved on this device. Find it in Saved projects.');
+  }catch{say('Couldn’t save the project on this device. You can still export your print.');}
+  finally{pending=false;buttonsState();}
+ };
+ const label=r=>r.fields.note.trim().split('\n')[0].slice(0,72)||r.photos.map(p=>p.name).join(' / ');
+ async function list(){
+  const target=$('project-list');target.replaceChildren();msg('Loading projects…');
+  try{
+   const records=await run('readonly',s=>s.getAll());
+   msg(records.length?'':'No saved projects yet. Use Save project in Finish.');
+   for(const r of records.sort((a,b)=>b.updated-a.updated)){
+    const row=document.createElement('section');row.className='panel';
+    const h=document.createElement('h3');h.textContent=label(r);h.style.overflowWrap='anywhere';
+    const date=document.createElement('p');date.className='helper';
+    date.textContent='Edited '+new Date(r.updated).toLocaleString();
+    const actions=document.createElement('div');actions.className='choice';
+    const restore=btn('','Open'), remove=btn('','Delete');
+    restore.setAttribute('aria-label','Open '+h.textContent);remove.setAttribute('aria-label','Delete '+h.textContent);
+    restore.onclick=async()=>{
+     if(pending||(hasEdits()&&!window.confirm('Open this project and replace your unsaved work?')))return;
+     pending=true;buttonsState();msg('Opening project…');
+     const seq=panes.map(p=>++loadSeq[p]);
+     try{
+      const restored=await Promise.all(r.photos.map(async p=>{
+       const url=URL.createObjectURL(p.blob);
+       try{return {...p,im:await sampleImage(url)};}finally{URL.revokeObjectURL(url);}
+      }));
+      if(panes.some((p,i)=>loadSeq[p]!==seq[i])){msg('Another photo was opened. Try again.');return;}
+      cancelAssist(true);
+      panes.forEach((p,i)=>{pics[p]=restored[i];$(p+'-file').textContent=restored[i].name;});
+      for(const id of fields)$(id).value=r.fields[id];
+      for(const p of panes)dateInputs(p);
+      $('pct').textContent=$('opacity').value+'%';
+      nowPose=r.pose;mode=r.mode;layout=r.layout;
+      buttons('overlay',mode);buttons('layout',layout);
+      current=r.id;source=restored;savedSettings=JSON.stringify(getSettings());syncPose();switchFolder(r.folder);dialog.close();
+      say('Project opened. Your photos and edits are back.');
+     }catch{msg('Couldn’t open this project.');}
+     finally{pending=false;buttonsState();}
+    };
+    remove.onclick=async()=>{
+     if(pending||!window.confirm('Delete this saved project? Any print in Photos will stay there.'))return;
+     pending=true;buttonsState();
+     try{
+      await run('readwrite',s=>s.delete(r.id));
+      if(current===r.id){current=null;source=null;}
+      await list();close.focus();
+     }catch{msg('Couldn’t delete this project.');}
+     finally{pending=false;buttonsState();}
+    };
+    actions.append(restore,remove);row.append(h,date,actions);target.append(row);
+   }
+  }catch{msg('Saved projects aren’t available in this browser.');}
+ }
+ open.onclick=()=>{
+  dialog.showModal();list();
+ };
+ buttonsState();
 }
