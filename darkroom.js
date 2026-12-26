@@ -517,7 +517,7 @@ $('auto-align').onclick=()=>{
   thumbURLs.clear();
  }
  dialog.addEventListener('close',()=>{if(!dialog.open)clearProjectRows();});
- let current=null, source=null, savedSettings=null, pending=false;
+ let current=null, isProjectCopy=false, source=null, savedSettings=null, pending=false;
  const getSettings=()=>({pose:{...nowPose},mode,layout,fields:Object.fromEntries(fields.map(id=>[id,$(id).value]))});
  const hasEdits=()=>panes.some(p=>pics[p])&&(!source?.every((p,i)=>p===pics[panes[i]])||JSON.stringify(getSettings())!==savedSettings);
  function db(){
@@ -553,28 +553,29 @@ $('auto-align').onclick=()=>{
   const photoPair=panes.map(p=>pics[p]);
   const isCurrent=source?.every((p,i)=>p===photoPair[i]);
   const settings=getSettings();
-  const record={...settings,id:isCurrent&&current?current:crypto.randomUUID(),updated:Date.now(),folder};
+  const record={...settings,id:isCurrent&&current?current:crypto.randomUUID(),updated:Date.now(),folder,isCopy:!!(isCurrent&&isProjectCopy)};
   try{
    record.photos=await Promise.all(photoPair.map(async p=>({blob:await blobFor(p),name:p.name})));
    await run('readwrite',s=>s.put(record));
-   current=record.id;source=photoPair;savedSettings=JSON.stringify(settings);say('Project saved on this device. Find it in Saved projects.');
+   current=record.id;isProjectCopy=record.isCopy;source=photoPair;savedSettings=JSON.stringify(settings);say('Project saved on this device. Find it in Saved projects.');
   }catch{say('Couldn’t save the project on this device. You can still export your print.');}
   finally{pending=false;buttonsState();}
  };
- const label=r=>r.fields.note.trim().split('\n')[0].slice(0,72)||r.photos.map(p=>p.name).join(' / ');
- async function list(){
+ const label=r=>(r.isCopy?'Copy: ':'')+(r.fields.note.trim().split('\n')[0].slice(0,72)||r.photos.map(p=>p.name).join(' / '));
+ async function list(focusId){
   const target=$('project-list');clearProjectRows();msg('Loading projects…');
   try{
    const records=await run('readonly',s=>s.getAll());
    if(!dialog.open)return;
-   msg(records.length?'':'No saved projects yet. Use Save project in Finish.');
+   msg(focusId?'Copy saved. The original is unchanged.':records.length?'':'No saved projects yet. Use Save project in Finish.');
    for(const r of records.sort((a,b)=>b.updated-a.updated)){
     const row=document.createElement('section');row.className='panel';
     const h=document.createElement('h3');h.textContent=label(r);h.style.overflowWrap='anywhere';
     const date=document.createElement('p');date.className='helper';
     date.textContent='Edited '+new Date(r.updated).toLocaleString();
     const actions=document.createElement('div');actions.className='choice';
-    const restore=btn('','Open'), remove=btn('','Delete');
+    const restore=btn('','Open'), copy=btn('','Copy'), remove=btn('','Delete');
+    copy.setAttribute('aria-label','Copy '+h.textContent);
     restore.setAttribute('aria-label','Open '+h.textContent);remove.setAttribute('aria-label','Delete '+h.textContent);
     restore.onclick=async()=>{
      if(pending||(hasEdits()&&!window.confirm('Open this project and replace your unsaved work?')))return;
@@ -593,9 +594,20 @@ $('auto-align').onclick=()=>{
       $('pct').textContent=$('opacity').value+'%';
       nowPose=r.pose;mode=r.mode;layout=r.layout;
       buttons('overlay',mode);buttons('layout',layout);
-      current=r.id;source=restored;savedSettings=JSON.stringify(getSettings());syncPose();switchFolder(r.folder);dialog.close();
+      current=r.id;isProjectCopy=!!r.isCopy;source=restored;savedSettings=JSON.stringify(getSettings());syncPose();switchFolder(r.folder);dialog.close();
       say('Project opened. Your photos and edits are back.');
      }catch{msg('Couldn’t open this project.');}
+     finally{pending=false;buttonsState();}
+    };
+    copy.onclick=async()=>{
+     if(pending)return;
+     pending=true;buttonsState();msg('Copying project…');
+     try{
+      const record={...r,id:crypto.randomUUID(),updated:Date.now(),isCopy:true};
+      await run('readwrite',s=>s.add(record));
+      if(dialog.open)await list(record.id);
+      else say('Copy saved. The original is unchanged.');
+     }catch{if(dialog.open)msg('Couldn’t copy the project. The original is unchanged.');}
      finally{pending=false;buttonsState();}
     };
     remove.onclick=async()=>{
@@ -608,7 +620,7 @@ $('auto-align').onclick=()=>{
      }catch{msg('Couldn’t delete this project.');}
      finally{pending=false;buttonsState();}
     };
-    actions.append(restore,remove);
+    actions.append(restore,copy,remove);
     const info=document.createElement('div');info.className='project-info';info.append(h,date,actions);
     const mat=document.createElement('div');mat.className='project-thumb';mat.setAttribute('aria-hidden','true');
     const then=r.photos[0]?.blob;
@@ -619,6 +631,7 @@ $('auto-align').onclick=()=>{
      im.src=url;mat.append(im);
     }
     row.classList.add('project-row');row.append(mat,info);target.append(row);
+    if(r.id===focusId)restore.focus();
    }
   }catch{msg('Saved projects aren’t available in this browser.');}
  }
