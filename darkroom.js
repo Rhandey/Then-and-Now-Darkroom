@@ -510,6 +510,13 @@ $('auto-align').onclick=()=>{
  const close=btn('projects-close','Close');dialog.append(close);document.body.append(dialog);
  const msg=s=>$('project-message').textContent=s;
  close.onclick=()=>dialog.close();
+ const thumbURLs=new Set();
+ function clearProjectRows(){
+  $('project-list').replaceChildren();
+  for(const url of thumbURLs)URL.revokeObjectURL(url);
+  thumbURLs.clear();
+ }
+ dialog.addEventListener('close',()=>{if(!dialog.open)clearProjectRows();});
  let current=null, source=null, savedSettings=null, pending=false;
  const getSettings=()=>({pose:{...nowPose},mode,layout,fields:Object.fromEntries(fields.map(id=>[id,$(id).value]))});
  const hasEdits=()=>panes.some(p=>pics[p])&&(!source?.every((p,i)=>p===pics[panes[i]])||JSON.stringify(getSettings())!==savedSettings);
@@ -556,9 +563,10 @@ $('auto-align').onclick=()=>{
  };
  const label=r=>r.fields.note.trim().split('\n')[0].slice(0,72)||r.photos.map(p=>p.name).join(' / ');
  async function list(){
-  const target=$('project-list');target.replaceChildren();msg('Loading projects…');
+  const target=$('project-list');clearProjectRows();msg('Loading projects…');
   try{
    const records=await run('readonly',s=>s.getAll());
+   if(!dialog.open)return;
    msg(records.length?'':'No saved projects yet. Use Save project in Finish.');
    for(const r of records.sort((a,b)=>b.updated-a.updated)){
     const row=document.createElement('section');row.className='panel';
@@ -600,7 +608,17 @@ $('auto-align').onclick=()=>{
      }catch{msg('Couldn’t delete this project.');}
      finally{pending=false;buttonsState();}
     };
-    actions.append(restore,remove);row.append(h,date,actions);target.append(row);
+    actions.append(restore,remove);
+    const info=document.createElement('div');info.className='project-info';info.append(h,date,actions);
+    const mat=document.createElement('div');mat.className='project-thumb';mat.setAttribute('aria-hidden','true');
+    const then=r.photos[0]?.blob;
+    if(then instanceof Blob&&then.size){
+     const im=new Image();im.alt='';im.loading='lazy';im.decoding='async';
+     const url=URL.createObjectURL(then);thumbURLs.add(url);
+     im.onerror=()=>{im.remove();URL.revokeObjectURL(url);thumbURLs.delete(url);};
+     im.src=url;mat.append(im);
+    }
+    row.classList.add('project-row');row.append(mat,info);target.append(row);
    }
   }catch{msg('Saved projects aren’t available in this browser.');}
  }
