@@ -544,6 +544,7 @@ $('auto-align').onclick=()=>{
  function buttonsState(){
   save.disabled=!both()||!!assist||pending;
   open.disabled=pending;
+  for(const b of [makeBackup,saveBackup,restoreBackup])b.disabled=pending;
  }
  const oldRender=render;
  render=function(){oldRender();buttonsState();};
@@ -635,6 +636,137 @@ $('auto-align').onclick=()=>{
    }
   }catch{msg('Saved projects aren’t available in this browser.');}
  }
+ 
+ const makeBackup=btn('project-backup','Back up projects');
+ const saveBackup=btn('project-backup-save','Save backup to Files');
+ const restoreBackup=btn('project-restore','Restore backup');
+ const backupPicker=Object.assign(document.createElement('input'),{type:'file',id:'project-backup-file',hidden:true});
+ const backupTools=document.createElement('div');backupTools.className='choice';
+ const backupHint=document.createElement('p');backupHint.className='helper';
+ backupHint.textContent='Back up after editing. Keep the file in iCloud Drive to use it on another device. Restoring never replaces a saved project.';
+ saveBackup.hidden=true;backupTools.append(makeBackup,saveBackup,restoreBackup);
+ dialog.insertBefore(backupTools,$('project-list'));dialog.insertBefore(backupHint,$('project-list'));dialog.append(backupPicker);
+ let backupFile=null;
+ const magic='TN-DARKROOM-1\n';
+ const maxHeader=8*1024*1024;
+ const validText=(s,max)=>typeof s==='string'&&s.length<=max;
+ const validRecord=r=>r&&validText(r.id,200)&&r.id!==''&&Number.isFinite(r.updated)&&
+  Number.isFinite(new Date(r.updated).getTime())&&['align','fine','finish'].includes(r.folder)&&
+  ['photo','white','black'].includes(r.mode)&&['side','stack'].includes(r.layout)&&
+  r.pose&&['x','y','z','a'].every(k=>Number.isFinite(r.pose[k]))&&r.pose.z>0&&
+  r.fields&&fields.every(k=>validText(r.fields[k],1000000))&&
+  Array.isArray(r.photos)&&r.photos.length===2;
+ const cleanRecord=r=>({id:r.id,updated:r.updated,folder:r.folder,mode:r.mode,layout:r.layout,
+  isCopy:!!r.isCopy,pose:Object.fromEntries(['x','y','z','a'].map(k=>[k,r.pose[k]])),
+  fields:Object.fromEntries(fields.map(k=>[k,r.fields[k]]))});
+ function staged(file){
+  backupFile=file;saveBackup.hidden=!file;
+ }
+ function makeBackupFile(records){
+  const payload=[];
+  const info=records.map(r=>{
+   if(!validRecord(r))throw Error('A saved project could not be read. No backup was created.');
+   return {...cleanRecord(r),photos:r.photos.map(p=>{
+    if(!(p.blob instanceof Blob)||!p.blob.size||!validText(p.name,2048))throw Error('A saved photo could not be read. No backup was created.');
+    payload.push(p.blob);
+    return {name:p.name,type:p.blob.type,size:p.blob.size};
+   })};
+  });
+  const header=new TextEncoder().encode(JSON.stringify({records:info}));
+  if(header.length>maxHeader)throw Error('There are too many project details for one backup.');
+  const len=new ArrayBuffer(4);new DataView(len).setUint32(0,header.length);
+  const day=new Date().toISOString().slice(0,10);
+  return new File([magic,len,header,...payload], 'Darkroom-backup-'+day+'.darkroom',{type:'application/octet-stream'});
+ }
+ async function readBackup(file){
+  const offset=magic.length+4;
+  if(file.size<offset||await file.slice(0,magic.length).text()!==magic){
+   throw Error('Choose a Darkroom backup file. No projects were changed.');
+  }
+  const len=new DataView(await file.slice(magic.length,offset).arrayBuffer()).getUint32(0);
+  if(len<1||len>maxHeader||len>file.size-offset)throw Error('This backup is incomplete. No projects were changed.');
+  const invalid=()=>Error('This backup is damaged or incomplete. No projects were changed.');
+  let data;
+  try{data=JSON.parse(await file.slice(offset,offset+len).text());}catch{throw invalid();}
+  if(!data||!Array.isArray(data.records)||!data.records.length||data.records.length>20000)throw invalid();
+  let pos=offset+len;const ids=new Set();
+  const records=data.records.map(r=>{
+   if(!validRecord(r)||ids.has(r.id))throw invalid();
+   ids.add(r.id);
+   const photos=r.photos.map(p=>{
+    if(!p||!validText(p.name,2048)||!validText(p.type,128)||!Number.isSafeInteger(p.size)||p.size<1||p.size>file.size-pos)throw invalid();
+    const blob=file.slice(pos,pos+p.size,p.type);pos+=p.size;
+    return {name:p.name,blob};
+   });
+   return {...cleanRecord(r),photos};
+  });
+  if(pos!==file.size)throw invalid();
+  for(const r of records)for(const p of r.photos){
+   const url=URL.createObjectURL(p.blob);
+   try{const image=await sampleImage(url);if(!image.naturalWidth||!image.naturalHeight)throw invalid();}
+   catch{throw Error('A photo in this backup couldn’t be opened here. No projects were changed.');}
+   finally{URL.revokeObjectURL(url);}
+  }
+  return records;
+ }
+ async function addMissing(records){
+  const conn=await db();
+  try{return await new Promise((ok,no)=>{
+   const tx=conn.transaction('projects','readwrite'), store=tx.objectStore('projects');
+   let added=0;
+   tx.oncomplete=()=>ok(added);
+   tx.onabort=()=>no(tx.error||Error('Restore was interrupted. No projects were changed.'));
+   for(const record of records){
+    const req=store.getKey(record.id);
+    req.onsuccess=()=>{if(req.result===undefined){store.add(record);added++;}};
+   }
+  });}finally{conn.close();}
+ }
+ function downloadBackup(file){
+  const url=URL.createObjectURL(file), link=document.createElement('a');
+  link.href=url;link.download=file.name;document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+  msg('Backup download started. Check Files → Downloads before clearing website data.');
+ }
+ makeBackup.onclick=async()=>{
+  if(pending)return;
+  staged(null);pending=true;buttonsState();msg('Preparing backup…');
+  try{
+   const records=await run('readonly',s=>s.getAll());
+   if(!records.length){msg('No saved projects to back up yet.');return;}
+   const file=makeBackupFile(records);
+   staged(file);msg('Backup ready. Tap Save backup to Files and choose a folder.');saveBackup.focus();
+  }catch(e){msg(e?.message||'Couldn’t prepare a backup.');}
+  finally{pending=false;buttonsState();}
+ };
+ saveBackup.onclick=async()=>{
+  const file=backupFile;if(!file||pending)return;
+  const share={files:[file]};
+  if(navigator.share&&navigator.canShare?.(share)){
+   try{await navigator.share(share);msg('Check Files to make sure the backup is there before clearing website data.');}
+   catch(e){if(e?.name!=='AbortError')downloadBackup(file);}
+  }else downloadBackup(file);
+ };
+ restoreBackup.onclick=()=>{if(!pending)backupPicker.click();};
+ backupPicker.onchange=async()=>{
+  const file=backupPicker.files[0];backupPicker.value='';
+  if(!file||pending)return;
+  staged(null);pending=true;buttonsState();msg('Checking backup…');
+  let records;
+  try{
+   records=await readBackup(file);
+   const added=await addMissing(records);
+   if(dialog.open)await list();
+   const skipped=records.length-added;
+   const result=added+' '+(added===1?'project':'projects')+' restored.'+(skipped?' '+skipped+' already saved and left unchanged.':'');
+   if(dialog.open)msg(result);else say(result);
+  }catch(e){
+   const notice=records?'Couldn’t restore this backup. No existing projects were changed.':e?.message||'Couldn’t read this backup.';
+   if(dialog.open)msg(notice);else say(notice);
+  }finally{pending=false;buttonsState();}
+ };
+
+ dialog.addEventListener('close',()=>{if(!dialog.open)staged(null);});
  open.onclick=()=>{
   dialog.showModal();list();
  };
